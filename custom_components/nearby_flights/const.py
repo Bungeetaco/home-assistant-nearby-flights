@@ -15,6 +15,7 @@ from .api.event import (  # noqa: E402,F401
     EVENT_EXIT,
     EVENT_AREA_LANDED,
     EVENT_AREA_TOOK_OFF,
+    EVENT_EMERGENCY_SQUAWK,
 )
 
 MIN_ALTITUDE = -1

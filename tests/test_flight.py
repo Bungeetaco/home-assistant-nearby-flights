@@ -9,6 +9,7 @@ import api.flight as flight_mod
 from api.event import (
     EVENT_AREA_LANDED,
     EVENT_AREA_TOOK_OFF,
+    EVENT_EMERGENCY_SQUAWK,
     EVENT_ENTRY,
     EVENT_EXIT,
     EventManager,
@@ -39,7 +40,7 @@ class StubAdsbdb:
         return None
 
 
-def make_state(icao24="abc123", callsign="TST123", on_ground=False, vertical_rate=0.0):
+def make_state(icao24="abc123", callsign="TST123", on_ground=False, vertical_rate=0.0, squawk="1200"):
     return {
         "icao24": icao24,
         "callsign": callsign,
@@ -50,7 +51,7 @@ def make_state(icao24="abc123", callsign="TST123", on_ground=False, vertical_rat
         "velocity_mps": 200.0,
         "true_track": 90.0,
         "vertical_rate_mps": vertical_rate,
-        "squawk": "1200",
+        "squawk": squawk,
     }
 
 
@@ -120,6 +121,66 @@ class TestEntryExit:
         opensky.queue.append([make_state("aaa111", on_ground=True)])
         proc.update_flights_in_area()
         assert EVENT_AREA_LANDED in [e.event for e in fired(events)]
+
+
+class TestEmergencySquawk:
+    def squawks(self, events):
+        return [(e.data["squawk"], e.data["squawk_reason"]) for e in fired(events)
+                if e.event == EVENT_EMERGENCY_SQUAWK]
+
+    def test_fires_once_when_code_appears_then_stays_quiet(self, clock, processor):
+        proc, opensky, events = processor
+        opensky.queue.append([make_state("aaa111")])
+        proc.update_flights_in_area()
+        assert self.squawks(events) == []
+        opensky.queue.append([make_state("aaa111", squawk="7700")])
+        proc.update_flights_in_area()
+        assert self.squawks(events) == [("7700", "General emergency")]
+        opensky.queue.append([make_state("aaa111", squawk="7700")])
+        proc.update_flights_in_area()
+        assert self.squawks(events) == []
+
+    def test_fires_on_first_sighting_and_on_code_change(self, clock, processor):
+        proc, opensky, events = processor
+        opensky.queue.append([make_state("aaa111", squawk="7600")])
+        proc.update_flights_in_area()
+        assert self.squawks(events) == [("7600", "Radio failure")]
+        opensky.queue.append([make_state("aaa111", squawk="7700")])
+        proc.update_flights_in_area()
+        assert self.squawks(events) == [("7700", "General emergency")]
+
+    def test_refires_after_code_cleared_and_set_again(self, clock, processor):
+        proc, opensky, events = processor
+        for squawk in ("7500", "1200", "7500"):
+            opensky.queue.append([make_state("aaa111", squawk=squawk)])
+            proc.update_flights_in_area()
+        assert self.squawks(events) == [("7500", "Hijack"), ("7500", "Hijack")]
+
+    def test_ordinary_missing_and_european_7601_do_not_fire(self, clock, processor):
+        proc, opensky, events = processor
+        opensky.queue.append([
+            make_state("aaa111", squawk=None), make_state("bbb222", squawk="7601"),
+            make_state("ccc333", squawk="7000"),
+        ])
+        proc.update_flights_in_area()
+        assert self.squawks(events) == []
+
+    def test_cached_cycle_does_not_refire(self, clock, processor):
+        proc, opensky, events = processor
+        opensky.queue.append([make_state("aaa111", squawk="7700")])
+        proc.update_flights_in_area()
+        fired(events)
+        opensky.queue.append(RuntimeError("rate limited"))
+        proc.update_flights_in_area()
+        opensky.queue.append([make_state("aaa111", squawk="7700")])
+        proc.update_flights_in_area()
+        assert self.squawks(events) == []
+
+    def test_reason_stays_out_of_the_sensor_flight_dict(self, clock, processor):
+        proc, opensky, events = processor
+        opensky.queue.append([make_state("aaa111", squawk="7700")])
+        proc.update_flights_in_area()
+        assert "squawk_reason" not in proc.in_area_list[0]
 
 
 class TestGraceWindow:

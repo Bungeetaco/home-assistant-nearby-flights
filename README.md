@@ -97,6 +97,27 @@ Integration → Nearby Flights**). You'll need:
 | `nearby_flights_exit` | Flight exited your area |
 | `nearby_flights_area_landed` | Aircraft landed nearby |
 | `nearby_flights_area_took_off` | Aircraft took off nearby |
+| `nearby_flights_emergency_squawk` | Aircraft in your area started squawking 7500 (hijack), 7600 (radio failure), 7700 (general emergency) or 7400 (unmanned aircraft lost link) |
+
+Every event carries the full flight (same fields as the sensor's `flights` entries)
+plus `tracked_by_device`. `nearby_flights_emergency_squawk` adds `squawk_reason` and
+fires once when the code appears or changes, not on every poll:
+
+```yaml
+automation:
+  - alias: Emergency squawk overhead
+    triggers:
+      - trigger: event
+        event_type: nearby_flights_emergency_squawk
+    actions:
+      - action: notify.notify
+        data:
+          title: "Squawk {{ trigger.event.data.squawk }} overhead"
+          message: >-
+            {{ trigger.event.data.callsign or trigger.event.data.id }}:
+            {{ trigger.event.data.squawk_reason }},
+            {{ trigger.event.data.distance | round(0) }} km away
+```
 
 ## Dashboard card
 

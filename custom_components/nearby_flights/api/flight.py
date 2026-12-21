@@ -11,6 +11,9 @@ from .event import (
     EVENT_EXIT,
     EVENT_AREA_LANDED,
     EVENT_AREA_TOOK_OFF,
+    EVENT_EMERGENCY_SQUAWK,
+    EMERGENCY_SQUAWKS,
+    emergency_squawk,
 )
 from .opensky import OpenSkyClient, OpenSkyAuthError
 from .adsbdb import AdsbdbClient
@@ -370,7 +373,30 @@ class FlightProcessor:
         }
         flight['aircraft_category'] = "Helicopter" if is_helicopter(flight) else "Airplane"
         self._takeoff_and_landing(flight, last_position, state["on_ground"])
+        self._emergency_squawk(flight, previous)
         return flight
+
+    def _emergency_squawk(self, flight: dict[str, Any], previous: dict[str, Any] | None) -> None:
+        """Queue one event when an aircraft starts squawking an emergency code.
+
+        Fires on the transition only - first sighting already squawking it, or
+        a change of code (7600 -> 7700 is news) - so a flight that holds 7700
+        for an hour notifies once, not once per poll. Cycles served from cache
+        never reach here, so an OpenSky outage can't repeat it either. Unlike
+        entry events this does fire on the very first poll after startup: an
+        emergency overhead is worth one notification even right after a
+        restart, and the restore snapshot is only applied after that poll.
+        """
+        code = emergency_squawk(flight.get('squawk'))
+        if code is None:
+            return
+        if previous is not None and emergency_squawk(previous.get('squawk')) == code:
+            return
+        # A copy: squawk_reason belongs to the event, not to the shared flight
+        # dict the sensors' `flights` attribute is built from.
+        self._event_manager.add_events(
+            EVENT_EMERGENCY_SQUAWK, [{**flight, 'squawk_reason': EMERGENCY_SQUAWKS[code]}]
+        )
 
     def _takeoff_and_landing(self, flight: dict[str, Any], last_position, position) -> None:
         last_position = to_int(last_position)

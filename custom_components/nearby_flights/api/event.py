@@ -11,6 +11,25 @@ EVENT_ENTRY = f"{_EVENT_PREFIX}_entry"
 EVENT_EXIT = f"{_EVENT_PREFIX}_exit"
 EVENT_AREA_LANDED = f"{_EVENT_PREFIX}_area_landed"
 EVENT_AREA_TOOK_OFF = f"{_EVENT_PREFIX}_area_took_off"
+EVENT_EMERGENCY_SQUAWK = f"{_EVENT_PREFIX}_emergency_squawk"
+
+# Transponder codes that declare a problem, with the reason sent as
+# `squawk_reason` in the event data. Only codes with one agreed meaning:
+# 7500/7600/7700 are ICAO-wide and 7400 is the FAA's unmanned-aircraft
+# lost-link code. Keep in step with EMERGENCY_SQUAWKS in
+# www/flight-panel-card.js, which marks the same flights on the dashboard.
+EMERGENCY_SQUAWKS = {
+    "7400": "UAS lost link",
+    "7500": "Hijack",
+    "7600": "Radio failure",
+    "7700": "General emergency",
+}
+
+
+def emergency_squawk(squawk: Any) -> str | None:
+    """Return the 4-digit code if `squawk` is an emergency code, else None."""
+    code = "" if squawk is None else str(squawk).strip()
+    return code if code in EMERGENCY_SQUAWKS else None
 
 
 @dataclass
