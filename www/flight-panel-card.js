@@ -126,6 +126,15 @@
 //   sort_desc              sort descending instead of ascending (default false)
 //   units                  { altitude: "ft"|"m", speed: "kt"|"kmh"|"mph", distance: "km"|"mi" }
 //   show_ticker_icons       show the ⬆️➡️📍⏱🛬 glyphs in ticker rows (default true)
+//   highlight_emergency_squawk  flag flights transmitting an emergency transponder code
+//                           (7500 hijack, 7600 radio failure, 7700 general emergency,
+//                           7400 unmanned-aircraft lost link): the row gets a red border
+//                           and a "Squawk 7700 · General emergency" line, and is pinned
+//                           above the normal sort order so max_ticker_rows can never cut
+//                           it off (default true). Idea borrowed from
+//                           AlexandrErohin/home-assistant-flightradar24 v2.9.0.
+//                           Helicopters (backend `aircraft_category`) get a 🚁 before the
+//                           callsign whenever show_ticker_icons is on.
 //   enable_map_links        make ticker rows clickable through to a live tracking page
 //                           (ADS-B Exchange globe view, since the 2026-07-19 OpenSky
 //                           backend switch) (default true)
@@ -171,6 +180,27 @@ const ERROR_STREAK_THRESHOLD = 2;
 // max_ticker_rows doc comment above) -- picked as a reasonable fit for a ticker pane
 // that shares space with the map on a 4K TV dashboard section.
 const DEFAULT_MAX_TICKER_ROWS = 12;
+
+// Transponder codes that mean the crew (or the aircraft itself) is declaring a
+// problem. Only codes with one agreed meaning are listed: 7500/7600/7700 are ICAO-wide
+// and 7400 is the FAA's unmanned-aircraft lost-link code. 7601 (a European
+// radio-failure variant upstream also lists) is left out because elsewhere it is an
+// ordinary discrete code.
+const EMERGENCY_SQUAWKS = {
+  7400: "UAS lost link",
+  7500: "Hijack",
+  7600: "Radio failure",
+  7700: "General emergency",
+};
+
+// Returns { code, reason } for a flight squawking an emergency code, else null.
+// OpenSky reports squawk as a 4-digit string (or null); tolerate a number too.
+function emergencySquawk(flight) {
+  const code = flight?.squawk == null ? "" : String(flight.squawk).trim();
+  return Object.prototype.hasOwnProperty.call(EMERGENCY_SQUAWKS, code)
+    ? { code, reason: EMERGENCY_SQUAWKS[code] }
+    : null;
+}
 
 // Bootstrap guess for a single ticker row's rendered height (including its
 // margin-bottom), used only for the very first "auto" render before any real row has
@@ -544,6 +574,18 @@ class FlightPanelCard extends HTMLElement {
         .fp-row-link:hover .fp-row {
           border-color: var(--primary-color, #03a9f4);
           background: var(--secondary-background-color, rgba(3, 169, 244, 0.08));
+        }
+        /* Declared after the hover rule and with the link selector repeated so an
+           emergency row keeps its red border while hovered. */
+        .fp-row.fp-row-emergency,
+        .fp-row-link:hover .fp-row.fp-row-emergency {
+          border-color: var(--error-color, #db4437);
+          box-shadow: inset 0 0 0 1px var(--error-color, #db4437);
+        }
+        .fp-row .fp-squawk {
+          flex-basis: 100%;
+          color: var(--error-color, #db4437);
+          font-weight: 600;
         }
         .fp-row-link:last-child .fp-row,
         .fp-row:last-child { margin-bottom: 0; }
@@ -1332,6 +1374,12 @@ class FlightPanelCard extends HTMLElement {
         typeof av === "string" || typeof bv === "string" ? String(av).localeCompare(String(bv)) : av - bv;
       return sortDesc ? -cmp : cmp;
     });
+    const flagEmergency = this._config.highlight_emergency_squawk ?? true;
+    if (flagEmergency) {
+      // Array.prototype.sort is stable, so this only lifts emergencies to the top and
+      // leaves the configured order intact within each group.
+      sorted.sort((a, b) => (emergencySquawk(b) ? 1 : 0) - (emergencySquawk(a) ? 1 : 0));
+    }
     // `??` (not `||`) deliberately distinguishes "key entirely absent from config"
     // (undefined -> falls through to DEFAULT_MAX_TICKER_ROWS) from "key explicitly set,
     // including to a falsy value like 0" (any explicit value, 0 included, is respected
@@ -1418,13 +1466,17 @@ class FlightPanelCard extends HTMLElement {
         const rowKey = icao24 || callsign;
         shownKeys.add(rowKey);
         const appear = prevKeys && !prevKeys.has(rowKey) ? " fp-row-appear" : "";
+        const emergency = flagEmergency ? emergencySquawk(f) : null;
+        const rowClass = `fp-row${appear}${emergency ? " fp-row-emergency" : ""}`;
+        const heli = showIcons && String(f.aircraft_category || "").toLowerCase() === "helicopter" ? "🚁 " : "";
 
         const rowInner = `
             <div class="fp-line1">
-              <span class="fp-callsign">${callsign}${airline ? ` · ${airline}` : ""}</span>
+              <span class="fp-callsign">${heli}${callsign}${airline ? ` · ${airline}` : ""}</span>
               <span class="fp-route">${origin} → ${dest}</span>
             </div>
             <div class="fp-line2">
+              ${emergency ? `<span class="fp-squawk">${showIcons ? "🚨 " : ""}Squawk ${emergency.code} · ${emergency.reason}</span>` : ""}
               <span>${showIcons ? "⬆️ " : ""}${alt}</span>
               <span>${showIcons ? "➡️ " : ""}${spd}</span>
               <span>${showIcons ? "📍 " : ""}${dist}</span>
@@ -1437,10 +1489,10 @@ class FlightPanelCard extends HTMLElement {
         if (enableLinks && icao24) {
           const url = `https://globe.adsbexchange.com/?icao=${encodeURIComponent(icao24)}`;
           return `<a class="fp-row-link" href="${url}" target="_blank" rel="noopener noreferrer">
-            <div class="fp-row${appear}">${rowInner}</div>
+            <div class="${rowClass}">${rowInner}</div>
           </a>`;
         }
-        return `<div class="fp-row${appear}">${rowInner}</div>`;
+        return `<div class="${rowClass}">${rowInner}</div>`;
       })
       .join("");
     this._seenTickerKeys = shownKeys;

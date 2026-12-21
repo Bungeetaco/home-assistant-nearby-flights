@@ -109,9 +109,13 @@ It mounts `www/home-assistant-flightradar24-card-square.js` as a child element f
 radar map pane. **That file is a hand-patched fork of
 [Springvar/home-assistant-flightradar24-card](https://github.com/Springvar/home-assistant-flightradar24-card)**.
 Full credit to Springvar for the original map/radar rendering it's built on; my patches
-are limited to renaming its custom element (`flightradar24-card` →
-`nearby-flights-map-card`, so it no longer collides with anything FlightRadar24-branded)
-and a CSS fix to make the radar map square instead of circular.
+are renaming its custom element (`flightradar24-card` →
+`nearby-flights-map-card`, so it no longer collides with anything FlightRadar24-branded),
+a CSS fix to make the radar map square instead of circular, per-type aircraft
+silhouettes (helicopters included), and a red marker for aircraft squawking an
+emergency code. The ticker flags the same flights (7500 hijack, 7600 radio failure,
+7700 general emergency, 7400 unmanned-aircraft lost link) with a red row pinned to the
+top; set `highlight_emergency_squawk: false` to turn that off.
 `www/home-assistant-flightradar24-card.js` is Springvar's original, unpatched file, kept
 only as a reference baseline for diffing against upstream — don't register it as a
 Lovelace resource. Both files carry Springvar's MIT license; the full notice is in

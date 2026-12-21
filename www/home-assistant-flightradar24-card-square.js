@@ -3,8 +3,9 @@
  * https://github.com/Springvar/home-assistant-flightradar24-card
  * Licensed under the MIT License; full notice in THIRD_PARTY_LICENSES.md.
  * Modified for this repo: custom element renamed (flightradar24-card →
- * nearby-flights-map-card) and a square-radar CSS patch (border-radius
- * 50% → 12px).
+ * nearby-flights-map-card), a square-radar CSS patch (border-radius
+ * 50% → 12px), per-type aircraft silhouettes (helicopter also taken from the
+ * backend's aircraft_category), and a red marker for emergency squawks.
  */
 (function(){window.__FR24_SILHOUETTE__=(function(){
 var P={jet:"M12 1.2c.55 0 .95.75 1.05 1.9l.2 5.2 8.55 4.6v1.7l-8.5-2.3-.2 5.1 2.8 2.15v1.45L12 19.9l-3.9 1.1v-1.45l2.8-2.15-.2-5.1-8.5 2.3v-1.7l8.55-4.6.2-5.2c.1-1.15.5-1.9 1.05-1.9z",
@@ -21,7 +22,8 @@ if(/^(C1[0578]|C182|C21?0|P28|P32|P46|PA[1-4]|BE3[356]|BE5[58]|BE76|DA[246]|DV20
 if(/^(R22|R44|R66|EC[1-7]|H500|H60|UH1|S76|S92|B06|B105|B407|B412|B429|B505|A109|A119|A139|A149|A169|A189|AS[35]5|AS65|MI[18])/.test(c))return"heli";
 if(/^(A3[3-8]|B74|B76|B77|B78|IL9|A124|A225|C17)/.test(c))return"wide";
 return"jet";}
-return function(f){var k=cat(f.aircraft_code);var d=document.createElement("div");d.className="silhouette sil-"+k;d.style.transform="rotate("+(f.heading||0)+"deg)";d.innerHTML='<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="'+P[k]+'"/></svg>';return d;};})();
+var E={7400:1,7500:1,7600:1,7700:1};
+return function(f){var k=cat(f.aircraft_code);if(String(f.aircraft_category||"").toLowerCase()==="helicopter")k="heli";var d=document.createElement("div");d.className="silhouette sil-"+k+(E[String(f.squawk==null?"":f.squawk).trim()]===1?" sil-emergency":"");d.style.transform="rotate("+(f.heading||0)+"deg)";d.innerHTML='<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="'+P[k]+'"/></svg>';return d;};})();
 var rt=Object.defineProperty,G=(t,e)=>()=>(t&&(e=t(t=0)),e),kt=(t,e)=>{let a={};for(var i in t)rt(a,i,{get:t[i],enumerable:!0});return e||rt(a,Symbol.toStringTag,{value:"Module"}),a};function $t(t,e){const a=e.querySelector("style[data-fr24-style]");a&&a.remove();const i=t.radar,o=i["background-color"]||i["primary-color"]||"var(--dark-primary-color)",r=i["aircraft-color"]||i["accent-color"]||"var(--accent-color)",n=i["aircraft-selected-color"]||i["aircraft-color"]||i["accent-color"]||"var(--accent-color)",l=i["radar-grid-color"]||i["feature-color"]||"var(--secondary-text-color)",s=i["local-features-color"]||i["feature-color"]||i["radar-grid-color"]||"var(--secondary-text-color)",u=i["callsign-label-color"]||"var(--primary-background-color)",b=i["background-opacity"]!==void 0?Math.max(0,Math.min(1,i["background-opacity"])):.05,_=i.radar_size!==void 0?Math.max(30,Math.min(90,i.radar_size)):70,m=(100-_)/2,y=t.config.scale!==void 0?Math.max(.5,Math.min(3,t.config.scale)):1,w=document.createElement("style");w.setAttribute("data-fr24-style","1"),w.textContent=`
     :host {
       --radar-background-color: ${o};
@@ -230,6 +232,7 @@ var rt=Object.defineProperty,G=(t,e)=>()=>(t&&(e=t(t=0)),e),kt=(t,e)=>{let a={};
     .plane .silhouette.sil-heli { width: 11px; height: 11px; }
     .plane.plane-small .silhouette { width: 9px; height: 9px; }
     .plane.selected .silhouette svg { fill: var(--radar-aircraft-selected-color); }
+    .plane .silhouette.sil-emergency svg { fill: var(--error-color, #db4437); }
     .plane.selected {
       z-index: 3;
       --selected-scale: 1.2;
